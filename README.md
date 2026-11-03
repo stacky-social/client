@@ -7,7 +7,35 @@ title: "crossweave"
 
 # crossweave
 
-crossweave is a Mastodon-compatible social client built with Next.js. Users browse a feed of posts and explore **stacks** — groups of related posts — in a right-hand panel connected to the post they are reading. It also includes an `#AIWorkforce` research feed backed by the bundled live-demo corpus, which doubles as a zero-setup demo. The stack is Next.js 15 (App Router) with TypeScript, Node 22.x, pnpm, Mantine v7, and axios.
+**CrossWeave** is a dual-pane social feed that helps people read beyond their usual circle. It is the research client behind the paper
+[*CrossWeave: Bridging Perspectives Across Online Communities with a Dual-Pane Design*](https://arxiv.org/abs/2610.10441)
+(CSCW 2026 Companion, [arXiv:2610.10441](https://arxiv.org/abs/2610.10441)).
+
+Social feeds mostly show us familiar voices, which narrows discussion and distorts our sense of what others think. CrossWeave keeps the familiar feed on the left and adds a side pane on the right. While you read a post, the pane surfaces relevant posts from *other* threads and communities, highlights exactly how they connect to what you are reading, and lets you "click across" to engage with authors outside your usual circle. When you write a reply, it shows relevant past content to help you post constructively.
+
+> If you use CrossWeave in your research, please cite the paper: <https://arxiv.org/abs/2610.10441>
+
+## What it looks like
+
+### A familiar feed, with a related-posts pane
+
+The left pane is an ordinary feed. The right pane shows posts from elsewhere that relate to the post you are reading, each tagged with the kind of contribution it makes (prediction, framing, disagreement, personal evidence, and so on). A bridge drawn between the panes ties the pane to the post it explains.
+
+![The #AIWorkforce feed with the related-posts pane on the right](assets/readme/feed.png)
+
+### Read a post alongside its replies and related posts
+
+Open a post to see its replies next to the related pane. The highlighted passages in each related card are the parts that connect to your post, so you can see why a post was surfaced without reading it in full.
+
+![A post detail view with replies and related posts](assets/readme/post-detail.png)
+
+### Group by "more like this"
+
+Clicking a highlighted passage or a contribution-type icon gathers the related posts of that type around the one you clicked, with a labelled group header (here, personal evidence, 8 posts). Nothing is hidden, and the card you clicked stays where it is.
+
+![Related posts grouped by contribution type](assets/readme/grouping.png)
+
+The app is a Mastodon-compatible client built with Next.js 15 (App Router), TypeScript, Node 22.x, pnpm, Mantine v7 and axios. It ships with an `#AIWorkforce` research feed backed by a bundled corpus, which doubles as a zero-setup demo.
 
 ## Quick demo (no credentials needed)
 
