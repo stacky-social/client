@@ -29,13 +29,49 @@ Open a post to see its replies next to the related pane. The highlighted passage
 
 ![A post detail view with replies and related posts](assets/readme/post-detail.png)
 
+## Filtering and grouping
+
+### Filter by contribution type
+
+The chip bar at the top of the related pane counts the related posts by contribution type. Choosing a chip filters the pane to that type and narrows the replies to match (here, *Disagree*: 13 related posts and 1 reply). The filter is shown as a removable chip and a "Replies filtered" bar.
+
+![Filtering related posts and replies by the Disagree type](assets/readme/filter-category.png)
+
+### Filter by topic from the post itself
+
+Phrases inside the post you are reading are linked to topics. Hovering one shows what it connects to, and clicking it filters the related pane to that topic (here, *Temporary Buildout Jobs*: 14 posts). The matching passages are bolded in each card, and clicking a phrase again moves to its next topic, then clears the filter.
+
+![Filtering related posts by a topic phrase in the focus post](assets/readme/filter-topic.png)
+
 ### Group by "more like this"
 
-Clicking a highlighted passage or a contribution-type icon gathers the related posts of that type around the one you clicked, with a labelled group header (here, personal evidence, 8 posts). Nothing is hidden, and the card you clicked stays where it is.
+Clicking a highlighted passage or a contribution-type icon on a related card does not hide anything. It gathers the related posts of that type around the one you clicked, under a labelled group header (here, personal evidence, 8 posts). The card you clicked stays where it is.
 
 ![Related posts grouped by contribution type](assets/readme/grouping.png)
 
-The app is a Mastodon-compatible client built with Next.js 15 (App Router), TypeScript, Node 22.x, pnpm, Mantine v7 and axios. It ships with an `#AIWorkforce` research feed backed by a bundled corpus, which doubles as a zero-setup demo.
+### Group replies by type
+
+Each reply carries its own type tags. Clicking one groups the replies of that type in a framed block (*Disagree (1)*) and filters the related pane to posts of the same type, so you can follow one kind of argument across the thread and the wider network.
+
+![Replies grouped by type, with the related pane filtered to match](assets/readme/group-replies.png)
+
+## AI feedback while you write
+
+CrossWeave reads your draft as you type and responds before you post. The feedback has the same three parts everywhere: a short note on what works, one piece of advice, and **simulated replies** ("Possible Reply", clearly marked *SIMULATED*) that show how others might respond. The related pane meanwhile switches to posts relevant to your draft.
+
+### On a new post
+
+On Home, the composer shows feedback under the draft and the pane shows "Related to your draft".
+
+![AI feedback and simulated replies on a new post draft](assets/readme/ai-post-feedback.png)
+
+### On a reply to a post
+
+The reply box under a post gives the same feedback, with the simulated replies hanging off your draft like a real thread.
+
+![AI feedback and simulated replies on a reply draft](assets/readme/ai-reply-feedback.png)
+
+> The feedback comes from a remote service (see [Connecting a live backend](#connecting-a-live-mastodon-compatible-backend-optional)). Without it the app still works and you can post as usual.
 
 ## Quick demo (no credentials needed)
 
