@@ -472,13 +472,15 @@ function Post({
       animationFrame = requestAnimationFrame(() => {
         // A one-pixel tolerance avoids a false "Read more" when fractional line
         // metrics round scrollHeight and clientHeight in opposite directions.
-        // A focus post's reading window adds a blank spacer below its text, so
-        // while it is open, overflow means text the window actually hides.
+        // scrollHeight alone is not enough: it also counts boxes that leave the
+        // text, such as the topic phrases' padding-block (their hover hit area),
+        // which reaches ~2px below a post whose last line holds a phrase, and a
+        // focus post's reading-window spacer. Overflow means text the box hides.
         let overflowing = element.scrollHeight - element.clientHeight > 1;
-        if (element.hasAttribute('data-reveal-window')) {
+        if (overflowing) {
           const box = element.getBoundingClientRect();
           const text = textGlyphBounds(element);
-          overflowing = Boolean(text && (text.top < box.top - 0.5 || text.bottom > box.bottom + 0.5));
+          overflowing = !text || text.top < box.top - 0.5 || text.bottom > box.bottom + 0.5;
         }
         setIsOverflowing(overflowing);
         const layout = overflowing ? measureClampEllipsis(element) : null;
