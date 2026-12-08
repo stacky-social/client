@@ -669,9 +669,10 @@ body {
   position: relative !important;
 }
 
-/* Post-page tour (PostTour.tsx): step 3 hovers a real focus phrase; its hover
-   tooltip and topic picker would float above the tour, so hide them. */
-html[data-post-tour] [data-testid="hover-tooltip"],
-html[data-post-tour] [data-testid="focus-topic-picker"] {
+/* Post-page tour (PostTour.tsx): hover tooltips and the topic picker would
+   float above the dimmed page, so hide them, except during a hands-on step
+   (data-post-tour="interactive"), where the reader is the one hovering. */
+html[data-post-tour="open"] [data-testid="hover-tooltip"],
+html[data-post-tour="open"] [data-testid="focus-topic-picker"] {
   display: none !important;
 }

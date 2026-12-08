@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { createPortal } from "react-dom";
 import { useSearchParams } from "next/navigation";
 import { TOP_NAV_HEIGHT } from "../NavBar/TopNav";
+import { clearTopicInteraction, setFilterCategories } from "../../utils/highlightStore";
 import {
   POST_TOUR_URL_PARAM,
   hasSeenPostTour,
@@ -46,6 +47,12 @@ type Target = {
   ringed?: Element[];
   /** Draw a connector between the first two lit areas (step 3). */
   link?: boolean;
+  /** The lit areas take the pointer, so the reader can try the feature. */
+  interactive?: boolean;
+  /** "Try it" line under the text, re-read every frame as the reader acts. */
+  hint?: () => string | null;
+  /** Place the card by this lit area only (so it doesn't jump as others appear). */
+  anchor?: number;
   cleanup?: () => void;
 };
 
@@ -61,7 +68,7 @@ type StepDef = {
 
 const PAD = 6;
 const CARD_GAP = 14;
-const CARD_WIDTH = 340;
+const CARD_WIDTH = 380;
 const READY_TIMEOUT_MS = 10_000;
 const SETTLE_MS = 700;
 
@@ -137,68 +144,10 @@ function revealInAside(el: Element): void {
   scroller.scrollTop += el.getBoundingClientRect().top - top - 16;
 }
 
-/** Alpha of a related-card span's background (1 when it is opaque). */
-function markAlpha(mark: Element): number {
-  const match = /rgba?\(([^)]+)\)/.exec(getComputedStyle(mark).backgroundColor);
-  const parts = match ? match[1].split(",") : [];
-  return parts.length === 4 ? Number(parts[3]) : 1;
-}
-
-function clearFocusHover(): void {
-  // The focus post clears its hover (and the aside's reverse highlight) on a
-  // pointermove outside itself.
-  document.body.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
-}
-
-const focusMarks = () => qa('[data-focus-compact] mark[data-range-ids]');
 const asideMarks = () => qa('[data-testid="col-aside"] [data-related-card] mark[data-range-id]');
 
-/** While a focus span is hovered, the related panel dims every span it does
- *  not link to (alpha 0.18) and brightens the ones it does (opaque). Wait for
- *  that render, then return the brightened spans (empty if none). */
-async function waitForReverseHighlight(timeoutMs = 2500): Promise<HTMLElement[]> {
-  const deadline = performance.now() + timeoutMs;
-  while (performance.now() < deadline) {
-    await nextFrame();
-    if (asideMarks().some((m) => markAlpha(m) < 0.5)) {
-      // Spans fade over 200ms (RelatedStacks' background transition); read
-      // them once they have settled.
-      await wait(260);
-      return asideMarks().filter((m) => markAlpha(m) > 0.95);
-    }
-  }
-  return [];
-}
-
-function hoverMark(mark: HTMLElement): void {
-  const rect = mark.getBoundingClientRect();
-  mark.dispatchEvent(new MouseEvent("mouseover", {
-    bubbles: true,
-    clientX: rect.left + Math.min(rect.width / 2, 12),
-    clientY: rect.top + rect.height / 2,
-  }));
-}
-
-/** Stable lookups: the hover re-renders spans, which can swap the elements. */
-function focusMarkLookup(mark: HTMLElement): Lit {
-  // The whole phrase: neighbouring spans that carry one of its ranges (a
-  // phrase is split wherever another topic overlaps it).
-  const ids = new Set((mark.dataset.rangeIds ?? "").split(" ").filter(Boolean));
-  const start = Number(mark.dataset.fs);
-  return () => {
-    const marks = focusMarks();
-    const at = marks.findIndex((m) => Number(m.dataset.fs) === start);
-    if (at < 0) return mark.isConnected ? [mark] : [];
-    const shares = (m: HTMLElement) => (m.dataset.rangeIds ?? "").split(" ").some((id) => ids.has(id));
-    let first = at;
-    let last = at;
-    while (first > 0 && shares(marks[first - 1])) first -= 1;
-    while (last < marks.length - 1 && shares(marks[last + 1])) last += 1;
-    return marks.slice(first, last + 1);
-  };
-}
-
-function asideMarkLookup(mark: HTMLElement): Lit {
+/** Stable lookup: hover and grouping re-render spans, which can swap the elements. */
+function asideMarkLookup(mark: HTMLElement): () => Element[] {
   const postId = mark.closest("[data-related-card]")?.querySelector("[data-post-id]")?.getAttribute("data-post-id");
   const rangeId = mark.getAttribute("data-range-id");
   return () => {
@@ -210,46 +159,59 @@ function asideMarkLookup(mark: HTMLElement): Lit {
   };
 }
 
-/** Hover a real focus-post highlight and find the related-panel span it lights. */
-async function findHighlightPair(signal: AbortSignal): Promise<Target | null> {
-  // Single-topic phrases only: hovering a multi-topic one opens a picker.
-  const candidates = focusMarks()
-    .filter((mark) => !/^Choose/.test(mark.getAttribute("aria-label") ?? ""))
-    .filter((mark) => visibleBox(mark))
-    // Dedupe by range set: adjacent marks of one phrase light the same spans.
-    .filter((mark, i, all) => all.findIndex((m) => m.dataset.rangeIds === mark.dataset.rangeIds) === i)
-    .slice(0, 4);
-  let offscreen: { focus: HTMLElement; aside: HTMLElement } | null = null;
-  for (const mark of candidates) {
-    hoverMark(mark);
-    const lit = await waitForReverseHighlight();
-    if (signal.aborted) {
-      clearFocusHover();
-      return null;
-    }
-    const shown = lit.find((m) => visibleBox(m));
-    if (shown) {
-      return { lit: [focusMarkLookup(mark), asideMarkLookup(shown)], link: true, cleanup: clearFocusHover };
-    }
-    if (!offscreen && lit[0]) offscreen = { focus: mark, aside: lit[0] };
-    clearFocusHover();
+const groupHeader = () => q('[data-testid="col-aside"] [data-related-group-header]');
+const groupBlock = (): Element[] => {
+  const header = groupHeader();
+  return header ? [header, ...qa('[data-testid="col-aside"] [data-related-group-member="true"]')] : [];
+};
+/** The focus-post words a hovered related span points back to. */
+const focusCounterpart = () => qa('[data-focus-compact] mark[data-aside-highlight="strong"]');
+
+/** Step 3, hands-on. Every related-card span is half of a pair: point at one
+ *  and the focus post lights the same idea; click it to group the posts on
+ *  that point; × undoes it. (Starting from the focus post fails on posts whose
+ *  simple phrases have no partner among the loaded related cards.) */
+async function enterHighlights(): Promise<Target | null> {
+  let mark = asideMarks().find((m) => visibleBox(m));
+  if (!mark) {
+    mark = asideMarks()[0];
+    if (!mark) return null;
+    revealInAside(mark.closest("[data-related-card]") ?? mark);
     await nextFrame();
   }
-  if (offscreen) {
-    const { focus, aside } = offscreen;
-    revealInAside(aside.closest("[data-related-card]") ?? aside);
-    hoverMark(focus);
-    await waitForReverseHighlight();
-    if (signal.aborted) {
-      clearFocusHover();
-      return null;
-    }
-    return { lit: [focusMarkLookup(focus), asideMarkLookup(aside)], link: true, cleanup: clearFocusHover };
-  }
-  // No linked span found: light a phrase on its own rather than a false pair.
-  const first = candidates[0];
-  return first ? { lit: [first] } : null;
+  const span = asideMarkLookup(mark);
+  let pointed = false;
+  let grouped = false;
+  const onOver = (event: Event) => {
+    if (span().some((el) => el.contains(event.target as Node))) pointed = true;
+  };
+  document.addEventListener("pointerover", onOver, true);
+  return {
+    lit: [
+      () => {
+        const block = groupBlock();
+        if (block.length) grouped = true;
+        return block.length ? block : span();
+      },
+      () => (groupHeader() ? [] : focusCounterpart()),
+    ],
+    link: true,
+    interactive: true,
+    anchor: 0,
+    hint: () => {
+      if (groupHeader()) return "Posts on this point now sit together. Press × on the group to undo it.";
+      if (grouped) return "That's it. Press Next.";
+      if (!pointed) return "Try it: point at the lit words on the right.";
+      return "The same idea lights up in the post on the left. Now click the words on the right.";
+    },
+    cleanup: () => {
+      document.removeEventListener("pointerover", onOver, true);
+      if (groupHeader()) clearTopicInteraction();
+    },
+  };
 }
+
+const categoryFilterChip = () => q('[data-testid="col-aside"] [data-testid^="aside-category-filter-"]');
 
 const STEPS: StepDef[] = [
   {
@@ -275,18 +237,34 @@ const STEPS: StepDef[] = [
   {
     id: "highlights",
     title: "Highlights connect the same idea",
-    text: "Hover a highlight to see where the idea appears on the other side. Click it to see every post on that point.",
-    available: () => focusMarks().length > 0 && asideMarks().length > 0,
-    enter: findHighlightPair,
+    text: "Point at a highlight in a related post to see the same idea in the post you opened. Click it to group the posts on that point.",
+    available: () => asideMarks().length > 0 && !!q("[data-focus-compact]"),
+    enter: enterHighlights,
   },
   {
     id: "categories",
     title: "Filter by type of contribution",
-    text: "Pick Disagree, Evidence and so on to show only those posts. One category at a time. Press × to see everything again.",
+    text: "Pick Disagree, Evidence and so on to show only those posts, one category at a time.",
     available: () => !!q('[data-tour="category-chips"]'),
     enter: async () => {
-      const chips = q('[data-tour="category-chips"]');
-      return chips ? { lit: [chips] } : null;
+      // The whole column, so the reader sees the list change under the chips.
+      const column = q('[data-testid="col-aside"]');
+      if (!column) return null;
+      let picked = false;
+      return {
+        lit: [column],
+        interactive: true,
+        hint: () => {
+          if (categoryFilterChip()) {
+            picked = true;
+            return "Now press × on the chip under the categories to see everything again.";
+          }
+          return picked ? "That's it. Press Next." : "Try it: pick a category.";
+        },
+        cleanup: () => {
+          if (categoryFilterChip()) setFilterCategories(new Set());
+        },
+      };
     },
   },
   {
@@ -318,7 +296,7 @@ type Run = {
   stepEnteredPerf: number;
 };
 
-type Layout = { holes: Hole[]; rings: Box[]; link: [Box, Box] | null };
+type Layout = { holes: Hole[]; rings: Box[]; link: [Box, Box] | null; anchor: Box | null; hint: string | null };
 
 const sameLayout = (a: Layout, b: Layout) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -354,7 +332,7 @@ export default function PostTour({ postId }: { postId: string }) {
   const [steps, setSteps] = useState<StepDef[] | null>(null);
   const [index, setIndex] = useState(0);
   const [target, setTarget] = useState<Target | null>(null);
-  const [layout, setLayout] = useState<Layout>({ holes: [], rings: [], link: null });
+  const [layout, setLayout] = useState<Layout>({ holes: [], rings: [], link: null, anchor: null, hint: null });
   const [cardSize, setCardSize] = useState({ w: CARD_WIDTH, h: 180 });
   const runRef = useRef<Run | null>(null);
   const targetRef = useRef<Target | null>(null);
@@ -447,9 +425,13 @@ export default function PostTour({ postId }: { postId: string }) {
 
   // Hover tooltips and the topic picker would float above the tour (step 3
   // hovers a real phrase); hide them while it is open.
+  // A hands-on step shows them again: the reader is the one hovering.
   useEffect(() => {
     if (!open) return;
-    document.documentElement.dataset.postTour = "open";
+    document.documentElement.dataset.postTour = target?.interactive ? "interactive" : "open";
+  }, [open, target]);
+  useEffect(() => {
+    if (!open) return;
     return () => {
       delete document.documentElement.dataset.postTour;
     };
@@ -492,18 +474,20 @@ export default function PostTour({ postId }: { postId: string }) {
   useEffect(() => {
     if (!open) return;
     let frame = 0;
-    let previous: Layout = { holes: [], rings: [], link: null };
+    let previous: Layout = { holes: [], rings: [], link: null, anchor: null, hint: null };
     const measure = () => {
       const lit = target?.lit.map((item) => union(
         resolveLit(item).map((el) => visibleBox(el)).filter((b): b is Box => !!b),
       )) ?? [];
+      const anchorBox = target?.anchor !== undefined && lit[target.anchor] ? pad(lit[target.anchor] as Box) : null;
       const holes = lit.filter((b): b is Box => !!b).map((b) => pad(b));
       const rings = (target?.ringed ?? [])
         .map((el) => visibleBox(el))
         .filter((b): b is Box => !!b)
         .map((b) => pad(b, 3));
       const link = target?.link && holes.length >= 2 ? [holes[0], holes[1]] as [Box, Box] : null;
-      const next: Layout = { holes, rings, link };
+      const hint = target?.hint?.() ?? null;
+      const next: Layout = { holes, rings, link, anchor: anchorBox, hint };
       if (!sameLayout(previous, next)) {
         previous = next;
         setLayout(next);
@@ -527,20 +511,38 @@ export default function PostTour({ postId }: { postId: string }) {
     if (target) nextRef.current?.focus({ preventScroll: true });
   }, [target]);
 
-  // While the tour is up the page doesn't scroll or see the pointer: scrolling
-  // would freeze the related panel, and the focus post drops the step-3 hover
-  // on any outside pointermove.
+  // While the tour is up the page doesn't scroll: scrolling would freeze the
+  // related panel and move the lit areas. Outside a hands-on step the page
+  // doesn't see the pointer either (the focus post drops a hover on any
+  // outside pointermove, which would end step 3's search).
   useEffect(() => {
     const overlay = overlayRef.current;
     if (!open || !overlay) return;
     const block = (event: Event) => event.preventDefault();
-    const contain = (event: Event) => event.stopPropagation();
-    overlay.addEventListener("wheel", block, { passive: false });
-    overlay.addEventListener("touchmove", block, { passive: false });
+    const contain = (event: Event) => {
+      if (!targetRef.current?.interactive) event.stopPropagation();
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        finishRef.current("skipped", "escape");
+        return;
+      }
+      const onButton = event.target instanceof HTMLButtonElement;
+      if (["PageDown", "PageUp", "ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)
+        || (event.key === " " && !onButton)) {
+        event.preventDefault();
+      }
+    };
+    window.addEventListener("wheel", block, { passive: false, capture: true });
+    window.addEventListener("touchmove", block, { passive: false, capture: true });
+    window.addEventListener("keydown", onKey, true);
     overlay.addEventListener("pointermove", contain);
     return () => {
-      overlay.removeEventListener("wheel", block);
-      overlay.removeEventListener("touchmove", block);
+      window.removeEventListener("wheel", block, { capture: true });
+      window.removeEventListener("touchmove", block, { capture: true });
+      window.removeEventListener("keydown", onKey, true);
       overlay.removeEventListener("pointermove", contain);
     };
   }, [open]);
@@ -556,11 +558,6 @@ export default function PostTour({ postId }: { postId: string }) {
   };
 
   const onKeyDown = (event: React.KeyboardEvent) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      finish("skipped", "escape");
-      return;
-    }
     if (event.key === "Tab" && cardRef.current) {
       const focusable = qa("button", cardRef.current);
       const first = focusable[0];
@@ -572,19 +569,19 @@ export default function PostTour({ postId }: { postId: string }) {
         event.preventDefault();
         first?.focus();
       }
-      return;
-    }
-    // Keep scroll keys from moving the page under the tour.
-    if ([" ", "PageDown", "PageUp", "ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)
-      && !(event.target instanceof HTMLButtonElement && (event.key === " "))) {
-      event.preventDefault();
     }
   };
 
   if (!open || !steps || !step || typeof document === "undefined") return null;
 
   const isLast = index === steps.length - 1;
-  const focusBox = union(layout.holes);
+  const focusBox = layout.anchor ?? union(layout.holes);
+  // The dim layer takes the pointer except over a hands-on step's lit areas.
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const hitPath = `M0 0H${vw}V${vh}H0Z` + (target?.interactive
+    ? layout.holes.map((h) => `M${h.x} ${h.y}h${h.w}v${h.h}h${-h.w}Z`).join("")
+    : "");
   const cardPos = placeCard(focusBox, cardSize);
   const titleId = `post-tour-title-${step.id}`;
 
@@ -606,6 +603,7 @@ export default function PostTour({ postId }: { postId: string }) {
           </mask>
         </defs>
         <rect width="100%" height="100%" className={classes.dim} mask="url(#post-tour-mask)" />
+        <path d={hitPath} fillRule="evenodd" className={classes.hit} />
         {layout.holes.map((hole, i) => (
           <rect
             key={i}
@@ -618,15 +616,18 @@ export default function PostTour({ postId }: { postId: string }) {
             data-testid="post-tour-hole"
           />
         ))}
-        {layout.link && (
-          <line
-            x1={layout.link[0].x + layout.link[0].w}
-            y1={layout.link[0].y + layout.link[0].h / 2}
-            x2={layout.link[1].x}
-            y2={layout.link[1].y + layout.link[1].h / 2}
-            className={classes.link}
-          />
-        )}
+        {layout.link && (() => {
+          const [left, right] = layout.link[0].x <= layout.link[1].x ? layout.link : [layout.link[1], layout.link[0]];
+          return (
+            <line
+              x1={left.x + left.w}
+              y1={left.y + left.h / 2}
+              x2={right.x}
+              y2={right.y + right.h / 2}
+              className={classes.link}
+            />
+          );
+        })()}
         {layout.rings.map((ring, i) => (
           <rect key={i} x={ring.x} y={ring.y} width={ring.w} height={ring.h} rx={8} className={classes.ring} />
         ))}
@@ -644,6 +645,9 @@ export default function PostTour({ postId }: { postId: string }) {
       >
         <h2 id={titleId} className={classes.title}>{step.title}</h2>
         <p className={classes.text}>{step.text}</p>
+        {layout.hint && (
+          <p className={classes.hint} aria-live="polite" data-testid="post-tour-hint">{layout.hint}</p>
+        )}
         <div className={classes.footer}>
           <span className={classes.dots} aria-label={`Step ${index + 1} of ${steps.length}`}>
             {steps.map((s, i) => (

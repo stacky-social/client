@@ -2,12 +2,20 @@
   position: fixed;
   inset: 0;
   z-index: 1000;
+  pointer-events: none;
 }
 
 .scrim {
   position: absolute;
   inset: 0;
   display: block;
+  pointer-events: none;
+}
+
+/* Catches the pointer everywhere except a hands-on step's lit areas. */
+.hit {
+  fill: transparent;
+  pointer-events: all;
 }
 
 .dim {
@@ -35,7 +43,8 @@
 .card {
   position: absolute;
   box-sizing: border-box;
-  padding: 16px 16px 12px;
+  padding: 20px 20px 14px;
+  pointer-events: auto;
   background: #ffffff;
   border-radius: 12px;
   box-shadow: 0 12px 32px rgba(15, 23, 42, 0.28);
@@ -45,17 +54,25 @@
 }
 
 .title {
-  margin: 0 0 6px;
-  font-size: 15px;
+  margin: 0 0 8px;
+  font-size: 18px;
   font-weight: 700;
   line-height: 1.3;
 }
 
 .text {
   margin: 0 0 14px;
-  font-size: 14px;
-  line-height: 1.45;
+  font-size: 16px;
+  line-height: 1.5;
   color: #3e4c59;
+}
+
+.hint {
+  margin: -6px 0 14px;
+  font-size: 16px;
+  line-height: 1.45;
+  font-weight: 600;
+  color: #2f8a80;
 }
 
 .footer {
@@ -84,10 +101,10 @@
 .skip,
 .next {
   font: inherit;
-  font-size: 13px;
+  font-size: 15px;
   border-radius: 8px;
   cursor: pointer;
-  padding: 6px 12px;
+  padding: 7px 14px;
 }
 
 .skip {

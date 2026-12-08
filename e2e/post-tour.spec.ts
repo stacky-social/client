@@ -10,7 +10,7 @@ const readLog = (page: import('@playwright/test').Page) =>
 test.describe('post tour', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('?tour=1 walks five steps, lights a real highlight pair, and logs the run', async ({ page }) => {
+  test('?tour=1 walks five steps, lets the reader try highlights and filters, and logs the run', async ({ page }) => {
     test.setTimeout(120_000);
     await page.goto(`${postPath}?tour=1`, { waitUntil: 'domcontentloaded' });
     const tour = page.getByTestId('post-tour');
@@ -29,10 +29,26 @@ test.describe('post tour', () => {
       await expect(tour).toHaveAttribute('data-tour-step', id, { timeout: 30_000 });
       await expect(page.getByRole('dialog', { name: title })).toBeVisible();
       await expect(page.getByTestId('post-tour-card')).toHaveAttribute('data-ready', 'true', { timeout: 30_000 });
+      const hint = page.getByTestId('post-tour-hint');
       if (id === 'highlights') {
-        // A focus phrase and the related span it lights, joined by a connector.
-        await expect(page.getByTestId('post-tour-hole')).toHaveCount(2);
+        // Hands-on: point at the lit related span, the focus post lights the
+        // same idea (a second lit area and a connector), click to group, × to undo.
+        await expect(hint).toHaveText(/point at the lit words/);
+        const span = await page.getByTestId('post-tour-hole').first().boundingBox();
+        if (!span) throw new Error('no lit span');
+        await page.mouse.move(span.x + 20, span.y + span.height / 2);
+        await expect(page.getByTestId('post-tour-hole')).toHaveCount(2, { timeout: 10_000 });
         await expect(tour.locator('line')).toHaveCount(1);
+        await expect(hint).toHaveText(/Now click/);
+        await page.mouse.click(span.x + 20, span.y + span.height / 2);
+        await expect(hint).toHaveText(/sit together/, { timeout: 10_000 });
+        await page.locator('[data-related-group-header] button[aria-label^="Dismiss"]').click();
+        await expect(hint).toHaveText(/That's it/);
+      } else if (id === 'categories') {
+        // Pick a category, then leave it on: Next clears it for step 5.
+        await expect(hint).toHaveText(/pick a category/);
+        await page.locator('[data-tour="category-chips"] > *').first().click();
+        await expect(hint).toHaveText(/press ×/);
       } else {
         await expect(page.getByTestId('post-tour-hole')).toHaveCount(1);
       }
@@ -41,7 +57,9 @@ test.describe('post tour', () => {
     }
 
     await expect(tour).toHaveCount(0);
-    // Leaving step 3 drops its hover: no related span stays dimmed.
+    // Nothing the reader tried in steps 3 and 4 is left on.
+    await expect(page.locator('[data-related-group-header]')).toHaveCount(0);
+    await expect(page.locator('[data-testid^="aside-category-filter-"]')).toHaveCount(0);
     const dimmed = await page.evaluate(() =>
       Array.from(document.querySelectorAll('[data-testid="col-aside"] [data-related-card] mark[data-range-id]'))
         .filter((m) => /rgba\([^)]*,\s*0\.18\)/.test(getComputedStyle(m).backgroundColor)).length);
