@@ -23,7 +23,7 @@ function randomId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-function currentSessionId(): string {
+export function currentSessionId(): string {
   const study = getStudySession();
   if (study) return `study:${study.id}`;
 

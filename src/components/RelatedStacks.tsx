@@ -2596,7 +2596,7 @@ const RelatedStacks: React.FC<RelatedStacksProps> = ({ relatedStacks: sourceRela
         background: '#ffffff', paddingTop: '0.75rem', paddingBottom: '0.5rem',
       }}>
         {categories.length > 1 && (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "5px", marginBottom: "0.75rem" }}>
+          <div data-tour="category-chips" style={{ display: "flex", flexWrap: "wrap", gap: "5px", marginBottom: "0.75rem" }}>
             {(() => {
               // C2: compute preview mode once for the whole chip row
               const previewMode = computePreviewMode(chipHovered, filterCategories);

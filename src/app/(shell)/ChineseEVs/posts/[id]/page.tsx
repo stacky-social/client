@@ -8,6 +8,7 @@ import { notifications } from "@mantine/notifications";
 import Post from "../../../../../components/Posts/Post";
 import ReplySection from "../../../../../components/ReplySection";
 import BackButton from "../../../../../components/BackButton";
+import PostTour from "../../../../../components/PostTour/PostTour";
 import ReplyLoadSentinel from "../../../../../components/ReplyLoadSentinel";
 import ThreadedReplyList from "../../../../../components/ThreadedReplyList";
 import { useRelatedStacks } from "../../../related-stacks-context";
@@ -1112,8 +1113,10 @@ export default function MockPostView() {
         paddingBottom: focusEnter === "idle" ? undefined : "60vh",
       }}
       ref={columnRef}
+      data-tour="thread"
     >
       <BackButton />
+      <PostTour postId={id} />
       <div>
         <div style={{ display: "contents" }}>
           {/* Ancestors — thread connector line runs at the avatar column,

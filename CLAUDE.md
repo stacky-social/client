@@ -57,7 +57,7 @@ The landing page (`/`) handles Mastodon OAuth instance selection. `/callback` co
 
 - **RelatedStacksContext** (`related-stacks-context.tsx`): Shared context in the shell layout. Manages which post's related stacks are shown in the aside panel. Provides toggle behavior — clicking the same post hides its stacks.
 - **Experiment flags** (`src/utils/experimentFlags.ts`): module-level store for the research ablation switches, persisted to `stacky:experimentFlags:v1` and toggled via the flask panel in the top nav.
-- **localStorage**: `accessToken`, `currentUser` (JSON), `stacky:localStore:v1` (offline post/interaction store), `stacky:experimentFlags:v1` (experiment flags), `stacky:feedRatio` (feed/aside split ratio), `stacky:hover-restore` (Shift+R choice, below)
+- **localStorage**: `accessToken`, `currentUser` (JSON), `stacky:localStore:v1` (offline post/interaction store), `stacky:experimentFlags:v1` (experiment flags), `stacky:feedRatio` (feed/aside split ratio), `stacky:hover-restore` (Shift+R choice, below), `crossweave:postTourSeen:v1` + `crossweave:postTourLog:v1` (post-page tour: seen flag and per-run study log; see `knowledge/2026-12-07-post-page-tour.md`)
 - **sessionStorage**: `scrollY:{path}` for scroll restoration, `previousPath:{path}` for back navigation, `activeFeedPost:{routeBase}` + `activeFeedPin:{routeBase}` for restoring the focused feed post and its click pin
 
 ### Feed Focus (stableFeedFocusCore.mjs)

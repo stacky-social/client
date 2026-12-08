@@ -1,0 +1,118 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+}
+
+.scrim {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+
+.dim {
+  fill: rgba(15, 23, 42, 0.55);
+}
+
+.holeEdge {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.85);
+  stroke-width: 2;
+}
+
+.ring {
+  fill: none;
+  stroke: #45a99e;
+  stroke-width: 2.5;
+}
+
+.link {
+  stroke: rgba(255, 255, 255, 0.9);
+  stroke-width: 2;
+  stroke-dasharray: 5 5;
+}
+
+.card {
+  position: absolute;
+  box-sizing: border-box;
+  padding: 16px 16px 12px;
+  background: #ffffff;
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.28);
+  font-family: Roboto, sans-serif;
+  color: #1f2933;
+  transition: opacity 160ms ease;
+}
+
+.title {
+  margin: 0 0 6px;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.text {
+  margin: 0 0 14px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: #3e4c59;
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dots {
+  display: inline-flex;
+  gap: 5px;
+  margin-right: auto;
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #d5dae1;
+}
+
+.dot[data-done] {
+  background: #45a99e;
+}
+
+.skip,
+.next {
+  font: inherit;
+  font-size: 13px;
+  border-radius: 8px;
+  cursor: pointer;
+  padding: 6px 12px;
+}
+
+.skip {
+  background: none;
+  border: none;
+  color: #616e7c;
+}
+
+.skip:hover {
+  color: #1f2933;
+}
+
+.next {
+  background: #45a99e;
+  border: 1px solid #45a99e;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.next:hover {
+  background: #3b958b;
+}
+
+.skip:focus-visible,
+.next:focus-visible {
+  outline: 2px solid #1f2933;
+  outline-offset: 2px;
+}

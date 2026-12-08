@@ -40,6 +40,9 @@ function clearParticipantState(nextParticipant?: Account): void {
   localStorage.removeItem("currentUser");
   localStorage.removeItem("authCode");
   localStorage.removeItem(STUDY_SESSION_KEY);
+  // Each participant sees the post-page tour once (the log itself is kept,
+  // keyed by session id, like the session trails).
+  localStorage.removeItem("crossweave:postTourSeen:v1");
 
   // Navigation, scroll restoration, and temporary interaction intent are all
   // session-scoped and should never carry across study participants.

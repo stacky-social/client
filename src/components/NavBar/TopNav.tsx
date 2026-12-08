@@ -5,10 +5,12 @@ import {
     IconHome,
     IconSearch,
     IconLogout,
+    IconHelpCircle,
 } from "@tabler/icons-react";
 import { useRouter, usePathname } from "next/navigation";
 import CrossweaveLogo, { DemoBadge } from "./CrossweaveLogo";
 import { endStudySession, useStudyMode } from "../../utils/studyMode";
+import { isTourPostPath, requestPostTourReplay } from "../../utils/postTour";
 
 /** Height of the sticky top nav bar (used by the shell for sticky offsets). */
 export const TOP_NAV_HEIGHT = 56;
@@ -113,6 +115,21 @@ export function TopNav() {
                         </Tooltip>
                     );
                 })}
+
+                {isTourPostPath(pathname) && (
+                    <Tooltip label="How this page works" withArrow>
+                        <ActionIcon
+                            variant="subtle"
+                            color="gray"
+                            size="lg"
+                            aria-label="How this page works"
+                            data-testid="nav-tour"
+                            onClick={requestPostTourReplay}
+                        >
+                            <IconHelpCircle size={20} stroke={1.8} />
+                        </ActionIcon>
+                    </Tooltip>
+                )}
 
                 <Tooltip label="Log out" withArrow>
                     <ActionIcon
