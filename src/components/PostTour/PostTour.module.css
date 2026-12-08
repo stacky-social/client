@@ -34,6 +34,23 @@
   stroke-width: 2.5;
 }
 
+/* The × a hands-on hint asks for: small, so it pulses until pressed. */
+.pulse {
+  stroke-width: 3;
+  animation: post-tour-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes post-tour-pulse {
+  0%, 100% { stroke-opacity: 1; }
+  50% { stroke-opacity: 0.25; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pulse {
+    animation: none;
+  }
+}
+
 .link {
   stroke: rgba(255, 255, 255, 0.9);
   stroke-width: 2;

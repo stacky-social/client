@@ -43,8 +43,9 @@ const resolveLit = (lit: Lit): Element[] => (typeof lit === "function" ? lit() :
 type Target = {
   /** Elements lit by this step, re-measured every frame. */
   lit: Lit[];
-  /** Elements that get an extra outline inside the lit area. */
-  ringed?: Element[];
+  /** Elements that get an extra outline inside the lit area (a hands-on
+   *  step's ring pulses: it marks the control the hint asks for). */
+  ringed?: Lit[];
   /** Draw a connector between the first two lit areas (step 3). */
   link?: boolean;
   /** The lit areas take the pointer, so the reader can try the feature. */
@@ -159,10 +160,16 @@ function asideMarkLookup(mark: HTMLElement): () => Element[] {
   };
 }
 
+/** The sticky copy of the group header, while it is showing. */
+const STICKY_GROUP_BAR = '[data-related-group-sticky-bar][data-visible="true"]';
 const groupHeader = () => q('[data-testid="col-aside"] [data-related-group-header]');
 const groupBlock = (): Element[] => {
   const header = groupHeader();
-  return header ? [header, ...qa('[data-testid="col-aside"] [data-related-group-member="true"]')] : [];
+  // A header scrolled under the panel's sticky header shows a sticky copy.
+  return header
+    ? [header, ...qa(`[data-testid="col-aside"] ${STICKY_GROUP_BAR}`),
+      ...qa('[data-testid="col-aside"] [data-related-group-member="true"]')]
+    : [];
 };
 /** The focus-post words a hovered related span points back to. */
 const focusCounterpart = () => qa('[data-focus-compact] mark[data-aside-highlight="strong"]');
@@ -198,8 +205,9 @@ async function enterHighlights(): Promise<Target | null> {
     link: true,
     interactive: true,
     anchor: 0,
+    ringed: [() => qa(`[data-testid="col-aside"] [data-related-group-header] button[aria-label^="Dismiss"], ${STICKY_GROUP_BAR} [data-testid="related-group-sticky-dismiss"]`)],
     hint: () => {
-      if (groupHeader()) return "Posts on this point now sit together. Press × on the group to undo it.";
+      if (groupHeader()) return "Posts on this point now sit together. Press the ringed × to undo it.";
       if (grouped) return "That's it. Press Next.";
       if (!pointed) return "Try it: point at the lit words on the right.";
       return "The same idea lights up in the post on the left. Now click the words on the right.";
@@ -254,10 +262,15 @@ const STEPS: StepDef[] = [
       return {
         lit: [column],
         interactive: true,
+        ringed: [() => {
+          const chip = categoryFilterChip();
+          if (!chip) return [];
+          return [chip.querySelector(".filter-summary-chip-clear") ?? chip];
+        }],
         hint: () => {
           if (categoryFilterChip()) {
             picked = true;
-            return "Now press × on the chip under the categories to see everything again.";
+            return "Now press the ringed × to see every category again.";
           }
           return picked ? "That's it. Press Next." : "Try it: pick a category.";
         },
@@ -282,7 +295,21 @@ const STEPS: StepDef[] = [
       }
       if (!badge) return null;
       const card = badge.closest("[data-related-card]") ?? badge;
-      return { lit: [card], ringed: [badge] };
+      // Hands-on: hovering the label switches the card to its track-changes view.
+      const revealed = () => !!card.querySelector('[data-ai-edit-active="true"]');
+      let seen = false;
+      return {
+        lit: [card],
+        ringed: [badge],
+        interactive: true,
+        hint: () => {
+          if (revealed()) {
+            seen = true;
+            return "The card now marks what the AI changed from the author's words.";
+          }
+          return seen ? "That's it. Press Done." : "Try it: point at the ringed Modified label.";
+        },
+      };
     },
   },
 ];
@@ -340,6 +367,7 @@ export default function PostTour({ postId }: { postId: string }) {
   const cardRef = useRef<HTMLDivElement | null>(null);
   const nextRef = useRef<HTMLButtonElement | null>(null);
   const startingRef = useRef(false);
+  const holesRef = useRef<Box[]>([]);
 
   const open = steps !== null;
   const step = steps?.[index] ?? null;
@@ -481,10 +509,12 @@ export default function PostTour({ postId }: { postId: string }) {
       )) ?? [];
       const anchorBox = target?.anchor !== undefined && lit[target.anchor] ? pad(lit[target.anchor] as Box) : null;
       const holes = lit.filter((b): b is Box => !!b).map((b) => pad(b));
+      holesRef.current = holes;
       const rings = (target?.ringed ?? [])
+        .flatMap((item) => resolveLit(item))
         .map((el) => visibleBox(el))
         .filter((b): b is Box => !!b)
-        .map((b) => pad(b, 3));
+        .map((b) => pad(b, target?.interactive ? 5 : 3));
       const link = target?.link && holes.length >= 2 ? [holes[0], holes[1]] as [Box, Box] : null;
       const hint = target?.hint?.() ?? null;
       const next: Layout = { holes, rings, link, anchor: anchorBox, hint };
@@ -518,7 +548,16 @@ export default function PostTour({ postId }: { postId: string }) {
   useEffect(() => {
     const overlay = overlayRef.current;
     if (!open || !overlay) return;
-    const block = (event: Event) => event.preventDefault();
+    // Over a hands-on step's lit area the page scrolls as usual (the related
+    // column is long); elsewhere nothing moves under the tour.
+    const inHole = (x: number, y: number) => !!targetRef.current?.interactive
+      && holesRef.current.some((h) => x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h);
+    const block = (event: Event) => {
+      const point = event instanceof WheelEvent ? event
+        : event instanceof TouchEvent ? event.touches[0] : null;
+      if (point && inHole(point.clientX, point.clientY)) return;
+      event.preventDefault();
+    };
     const contain = (event: Event) => {
       if (!targetRef.current?.interactive) event.stopPropagation();
     };
@@ -629,7 +668,16 @@ export default function PostTour({ postId }: { postId: string }) {
           );
         })()}
         {layout.rings.map((ring, i) => (
-          <rect key={i} x={ring.x} y={ring.y} width={ring.w} height={ring.h} rx={8} className={classes.ring} />
+          <rect
+            key={i}
+            x={ring.x}
+            y={ring.y}
+            width={ring.w}
+            height={ring.h}
+            rx={8}
+            className={target?.interactive ? `${classes.ring} ${classes.pulse}` : classes.ring}
+            data-testid="post-tour-ring"
+          />
         ))}
       </svg>
 

@@ -42,13 +42,30 @@ test.describe('post tour', () => {
         await expect(hint).toHaveText(/Now click/);
         await page.mouse.click(span.x + 20, span.y + span.height / 2);
         await expect(hint).toHaveText(/sit together/, { timeout: 10_000 });
+        // The small × the hint asks for is ringed.
+        await expect(page.getByTestId('post-tour-ring')).toHaveCount(1);
         await page.locator('[data-related-group-header] button[aria-label^="Dismiss"]').click();
         await expect(hint).toHaveText(/That's it/);
       } else if (id === 'categories') {
         // Pick a category, then leave it on: Next clears it for step 5.
         await expect(hint).toHaveText(/pick a category/);
         await page.locator('[data-tour="category-chips"] > *').first().click();
-        await expect(hint).toHaveText(/press ×/);
+        await expect(hint).toHaveText(/ringed ×/);
+        await expect(page.getByTestId('post-tour-ring')).toHaveCount(1);
+        // The lit column still scrolls under the pointer.
+        const column = await page.getByTestId('post-tour-hole').first().boundingBox();
+        if (!column) throw new Error('no lit column');
+        await page.mouse.move(column.x + column.width / 2, column.y + column.height / 2);
+        const before = await page.locator('.aside-scroll').evaluate((el) => el.scrollTop);
+        await page.mouse.wheel(0, 400);
+        await expect.poll(() => page.locator('.aside-scroll').evaluate((el) => el.scrollTop)).toBeGreaterThan(before);
+      } else if (id === 'ai-modified') {
+        // Pointing at the ringed label reveals the AI's edits in the card.
+        await expect(hint).toHaveText(/point at the ringed Modified/);
+        const badge = await page.getByTestId('post-tour-ring').first().boundingBox();
+        if (!badge) throw new Error('no ringed badge');
+        await page.mouse.move(badge.x + badge.width / 2, badge.y + badge.height / 2);
+        await expect(hint).toHaveText(/now marks what the AI changed/);
       } else {
         await expect(page.getByTestId('post-tour-hole')).toHaveCount(1);
       }
