@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams, usePathname, useRouter } from "next/navigation";
 import {
   activateAsideTopic,
@@ -17,6 +17,20 @@ import {
 } from "./highlightStore";
 import { parseFilterInteraction, serializeFilterSearch } from "./filterUrlState.mjs";
 import { LEGACY_TABS, SORT_TABS } from "./replyTabs.mjs";
+
+// Browser Back/Forward must mark the URL-sync state as "restoring" before the
+// App Router reacts to the same popstate. On a prerendered page Next restores
+// the entry from its client cache and re-renders synchronously inside its own
+// popstate listener; if our handler ran after it, the write effect would see
+// the new (clean) URL with the old filter still in the store and push the
+// stale filter straight back. Next adds its listener in an effect, so one
+// listener registered when this module loads always runs first.
+const popStateHandlers = new Set<() => void>();
+if (typeof window !== "undefined") {
+  window.addEventListener("popstate", () => {
+    popStateHandlers.forEach((handler) => handler());
+  });
+}
 
 export interface UrlSyncOptions {
   /** Current active tab value */
@@ -99,6 +113,12 @@ export function useUrlSync({
   // that effect for the hydration render so it cannot echo stale pre-hydration
   // state back over the URL that the user just opened/Backed to.
   const suppressNextWriteRef = useRef(false);
+  // The search string this hook last read or wrote. A different one reaching
+  // the write effect means the URL moved without us (see the write effect).
+  const knownSearchRef = useRef<string | null>(null);
+  // Bumped on popstate so the hydration effects re-run even when Next already
+  // rendered the restored URL before our handler saw the event.
+  const [popTick, setPopTick] = useState(0);
 
   // One shared popstate boundary serves both mock and Mastodon detail routes.
   // The in-memory snapshot restores exact base ordering while the URL effects
@@ -112,13 +132,22 @@ export function useUrlSync({
       restoringHistoryRef.current = true;
       suppressNextWriteRef.current = true;
       consumePanelUndo();
+      setPopTick((tick) => tick + 1);
     };
-    window.addEventListener("popstate", onPopState);
+    popStateHandlers.add(onPopState);
     return () => {
-      window.removeEventListener("popstate", onPopState);
+      popStateHandlers.delete(onPopState);
       registerUrlSyncFlush(null);
     };
   }, []);
+
+  // During a Back/Forward restore, a render can still carry the previous
+  // entry's params (Next applies the new ones in a transition; our popstate
+  // tick renders first). Hydrating from those would re-apply the filter the
+  // reader just went Back from, so wait for the params that match the URL.
+  const awaitingRestoredUrl = () =>
+    restoringHistoryRef.current &&
+    searchParams.toString() !== new URLSearchParams(window.location.search).toString();
 
   // Reset hydration gate when the route changes.
   useEffect(() => {
@@ -127,6 +156,7 @@ export function useUrlSync({
     hydratedTabCalledRef.current = false;
     restoringHistoryRef.current = false;
     suppressNextWriteRef.current = false;
+    knownSearchRef.current = null;
   }, [pathname]);
 
   // ── TAB HYDRATION: gated on the active tab set ───────────────────────────
@@ -143,6 +173,7 @@ export function useUrlSync({
       foreignTabTimerRef.current = null;
     }
     if (tabHydratedRef.current) return;
+    if (awaitingRestoredUrl()) return;
     const tabParam = searchParams.get("tab");
     if (!tabParam || !isValidTab(tabParam)) {
       tabHydratedRef.current = true;
@@ -182,7 +213,7 @@ export function useUrlSync({
       hydratedTabCalledRef.current = true;
       onHydratedTab?.(tabParam);
     }
-  }, [pathname, searchParams, allowedKey, activeTab, defaultTab]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [pathname, searchParams, allowedKey, activeTab, defaultTab, popTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── HYDRATION: all related-post interaction dimensions ───────────────────
   // On first load, an explicit URL state wins over per-focus in-memory restore.
@@ -191,10 +222,12 @@ export function useUrlSync({
   // therefore clears the store.
   useEffect(() => {
     if (hydratedRef.current) return;
+    if (awaitingRestoredUrl()) return;
     const parsed = parseFilterInteraction(searchParams, plainPostText);
     if (parsed.kind === "pending-passage") return;
 
     hydratedRef.current = true;
+    knownSearchRef.current = searchParams.toString();
     const hasManagedFilterParam = ["fc", "fs", "ft", "fo", "fa", "fi"]
       .some((key) => searchParams.has(key));
 
@@ -218,11 +251,20 @@ export function useUrlSync({
       clearAll();
     }
     restoringHistoryRef.current = false;
-  }, [plainPostText, pathname, searchParams]);  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [plainPostText, pathname, searchParams, popTick]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── WRITE: complete, bounded, shareable state ─────────────────────────────
   useEffect(() => {
     if (!hydratedRef.current || !tabHydratedRef.current) return;
+    const currentSearch = searchParams.toString();
+    if (knownSearchRef.current !== null && knownSearchRef.current !== currentSearch) {
+      // The URL changed without this hook writing it: a Back/Forward whose
+      // popstate has not reached us yet (Next can render a cached entry first)
+      // or a router navigation. Writing now would push the store's stale
+      // filter over the URL the reader just moved to.
+      knownSearchRef.current = currentSearch;
+      return;
+    }
     if (suppressNextWriteRef.current) {
       suppressNextWriteRef.current = false;
       return;
@@ -236,7 +278,6 @@ export function useUrlSync({
       responseFilter,
       topicInteraction,
     });
-    const currentSearch = searchParams.toString();
     if (newSearch === currentSearch) {
       // Defensive: a no-op gesture must not leak its pending push decision into
       // a later programmatic normalization.
@@ -246,6 +287,7 @@ export function useUrlSync({
 
     const newUrl = pathname + (newSearch ? "?" + newSearch : "");
     const mode = consumePanelHistoryWriteMode();
+    knownSearchRef.current = new URLSearchParams(newSearch).toString();
     window.history[mode === "push" ? "pushState" : "replaceState"](
       filteredHistoryState(),
       "",

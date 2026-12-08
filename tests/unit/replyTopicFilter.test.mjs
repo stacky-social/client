@@ -18,7 +18,7 @@ const data = JSON.parse(readFileSync(join(here, '../../src/app/FakeData/scale-de
 
 // Reconstruct the exact reply model the detail page feeds to filterReplies:
 // top-level replies + relationsOf (own) + branchRelationsOf (own ∪ descendants).
-// Mirrors src/app/(shell)/ChineseEVs/posts/[id]/page.tsx.
+// Mirrors src/app/(shell)/ChineseEVs/posts/[id]/MockPostView.tsx.
 function threadModel(entry) {
   const focusId = entry.focusPost.id;
   const all = entry.replies ?? [];

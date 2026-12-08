@@ -47,7 +47,7 @@ The app uses Next.js App Router with a **route group** `(shell)` that wraps all 
 - **Centered content group**: page content (the feed) and the `@aside` parallel route slot (related posts for the active post) form a single horizontally centered group (max width ~1280px)
 - **Ratio slider**: one vertical divider (`ResizableDivider.tsx`) between feed and aside; the split persists as a ratio in localStorage (`stacky:feedRatio`, default 0.65)
 
-The landing page (`/`) handles Mastodon OAuth instance selection. `/callback` completes the OAuth flow and stores tokens in localStorage. The offline research/demo feed lives at `/ChineseEVs` (renamed from `/listy-injection`; a redirect in `next.config.mjs` keeps old links working).
+The landing page (`/`) handles Mastodon OAuth instance selection. `/callback` completes the OAuth flow and stores tokens in localStorage. The topic post routes (`/<Topic>/posts/[id]` and their `@aside` slots) are prerendered for every corpus post via `generateStaticParams` (see `knowledge/2026-12-08-prerender-post-pages.md`); on demand they made each cold Vercel function load the ~40 MB demo corpus. The offline research/demo feed lives at `/ChineseEVs` (renamed from `/listy-injection`; a redirect in `next.config.mjs` keeps old links working).
 
 ### Parallel Routes
 

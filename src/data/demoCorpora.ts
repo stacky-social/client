@@ -168,6 +168,17 @@ export function demoTopicForPost(postId: string): DemoTopicId | undefined {
   return topicByPostId.get(postId);
 }
 
+/** Every post id a topic's detail route can open (focus posts, ancestors,
+ *  replies, related posts, quoted posts). The post routes prerender these at
+ *  build time so a click never waits on a cold server render. */
+export function demoPostIdsForTopic(topicId: DemoTopicId): string[] {
+  const ids: string[] = [];
+  topicByPostId.forEach((topic, postId) => {
+    if (topic === topicId) ids.push(postId);
+  });
+  return ids;
+}
+
 /** Topic-aware local detail URL; null means the id is not corpus-backed. */
 export function demoRouteForPost(postId: string): string | null {
   const topicId = demoTopicForPost(postId);
