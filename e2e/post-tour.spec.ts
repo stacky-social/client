@@ -10,7 +10,7 @@ const readLog = (page: import('@playwright/test').Page) =>
 test.describe('post tour', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('?tour=1 walks five steps, lets the reader try highlights and filters, and logs the run', async ({ page }) => {
+  test('?tour=1 walks six steps, lets the reader try highlights and filters, and logs the run', async ({ page }) => {
     test.setTimeout(120_000);
     await page.goto(`${postPath}?tour=1`, { waitUntil: 'domcontentloaded' });
     const tour = page.getByTestId('post-tour');
@@ -20,6 +20,7 @@ test.describe('post tour', () => {
       ['conversation', 'This conversation'],
       ['related', 'Posts from other conversations'],
       ['highlights', 'Highlights connect the same idea'],
+      ['topic-filter', 'Filter by topic'],
       ['categories', 'Filter by type of contribution'],
       ['ai-modified', 'Wording adjusted by AI'],
     ] as const;
@@ -46,7 +47,23 @@ test.describe('post tour', () => {
         await expect(page.getByTestId('post-tour-ring')).toHaveCount(1);
         await page.locator('[data-related-group-header] button[aria-label^="Dismiss"]').click();
         await expect(hint).toHaveText(/That's it/);
+      } else if (id === 'topic-filter') {
+        // Click underlined phrases until one filters the related column (a
+        // phrase whose topic no other post shares does nothing), then leave
+        // the filter on: Next clears it.
+        await expect(hint).toHaveText(/click an underlined phrase/);
+        const phrases = page.locator('[data-tour="thread"] [data-focus-compact] mark[role="button"]');
+        const chip = page.getByTestId('aside-topic-filter');
+        for (let i = 0; i < await phrases.count() && await chip.count() === 0; i += 1) {
+          await phrases.nth(i).click();
+          await page.waitForTimeout(600);
+        }
+        await expect(chip).toHaveCount(1);
+        await expect(hint).toHaveText(/only this topic/);
+        await expect(page.getByTestId('post-tour-ring')).toHaveCount(1);
+        await expect(page.getByTestId('post-tour-hole')).toHaveCount(2);
       } else if (id === 'categories') {
+        await expect(page.getByTestId('aside-topic-filter')).toHaveCount(0);
         // Pick a category, then leave it on: Next clears it for step 5.
         await expect(hint).toHaveText(/pick a category/);
         await page.locator('[data-tour="category-chips"] > *').first().click();
@@ -77,6 +94,7 @@ test.describe('post tour', () => {
     // Nothing the reader tried in steps 3 and 4 is left on.
     await expect(page.locator('[data-related-group-header]')).toHaveCount(0);
     await expect(page.locator('[data-testid^="aside-category-filter-"]')).toHaveCount(0);
+    await expect(page.getByTestId('aside-topic-filter')).toHaveCount(0);
     const dimmed = await page.evaluate(() =>
       Array.from(document.querySelectorAll('[data-testid="col-aside"] [data-related-card] mark[data-range-id]'))
         .filter((m) => /rgba\([^)]*,\s*0\.18\)/.test(getComputedStyle(m).backgroundColor)).length);
@@ -93,6 +111,12 @@ test.describe('post tour', () => {
     await expect(page.getByTestId('post-tour')).toHaveAttribute('data-tour-step', 'conversation', { timeout: 30_000 });
     await page.getByTestId('post-tour-next').click();
     await expect(page.getByTestId('post-tour')).toHaveAttribute('data-tour-step', 'related');
+    // Back returns to the previous step (and is absent on the first).
+    await page.getByTestId('post-tour-back').click();
+    await expect(page.getByTestId('post-tour')).toHaveAttribute('data-tour-step', 'conversation');
+    await expect(page.getByTestId('post-tour-back')).toHaveCount(0);
+    await page.getByTestId('post-tour-next').click();
+    await expect(page.getByTestId('post-tour')).toHaveAttribute('data-tour-step', 'related');
     await page.getByRole('button', { name: 'Skip tour' }).click();
     await expect(page.getByTestId('post-tour')).toHaveCount(0);
 
@@ -103,6 +127,7 @@ test.describe('post tour', () => {
     await expect(page.getByTestId('post-tour')).toHaveCount(0);
 
     const log = await readLog(page);
+    expect(log[0].steps.map((v: { id: string }) => v.id)).toEqual(['conversation', 'related', 'conversation', 'related']);
     expect(log.map((r: { outcome: string; endedAtStep: string; skipMethod: string; trigger: string }) =>
       [r.outcome, r.endedAtStep, r.skipMethod, r.trigger])).toEqual([
       ['skipped', 'related', 'button', 'url'],

@@ -20,7 +20,7 @@ import {
 import classes from "./PostTour.module.css";
 
 /**
- * First-visit tour of a post page: five short steps, each dimming the page,
+ * First-visit tour of a post page: six short steps, each dimming the page,
  * lighting one area and placing a small card beside it. Steps whose target is
  * absent on this page (an ablation switched highlights off, no AI-edited card,
  * no category chips) are left out, so every condition gets an honest tour.
@@ -172,16 +172,26 @@ const groupBlock = (): Element[] => {
     : [];
 };
 /** The focus-post words a hovered related span points back to. */
-const focusCounterpart = () => qa('[data-focus-compact] mark[data-aside-highlight="strong"]');
+/** While a related span is hovered, the focus post's reading window (not just
+ *  the bold phrase: a tight cut through the lines around it read as a glitch). */
+const focusCounterpart = (): Element[] => {
+  const strong = qa('[data-focus-compact] mark[data-aside-highlight="strong"]');
+  if (strong.length === 0) return [];
+  const window = strong[0].closest('[data-testid="focus-reveal"]');
+  return window ? [window] : strong;
+};
 
 /** Step 3, hands-on. Every related-card span is half of a pair: point at one
  *  and the focus post lights the same idea; click it to group the posts on
  *  that point; × undoes it. (Starting from the focus post fails on posts whose
  *  simple phrases have no partner among the loaded related cards.) */
 async function enterHighlights(): Promise<Target | null> {
-  let mark = asideMarks().find((m) => visibleBox(m));
+  // Only a span whose topic other related posts share can group ("0 more"
+  // does nothing on click).
+  const groupable = asideMarks().filter((m) => Number(m.dataset.topicMore ?? "0") > 0);
+  let mark = groupable.find((m) => visibleBox(m));
   if (!mark) {
-    mark = asideMarks()[0];
+    mark = groupable[0] ?? asideMarks()[0];
     if (!mark) return null;
     revealInAside(mark.closest("[data-related-card]") ?? mark);
     await nextFrame();
@@ -219,6 +229,53 @@ async function enterHighlights(): Promise<Target | null> {
   };
 }
 
+const topicFilterChip = () => q('[data-testid="col-aside"] [data-testid="aside-topic-filter"]');
+
+/** Hands-on: the whole focus post is lit, so the reader can click any phrase
+ *  (a phrase with several topics opens its list on hover). Clicking filters
+ *  the related column, which lights up with the chip's × ringed. Some phrases'
+ *  topics have no other posts and do nothing on click, so the hint says so. */
+async function enterTopicFilter(): Promise<Target | null> {
+  const focus = q('[data-tour="thread"] [data-focus-compact]');
+  if (!focus) return null;
+  let filtered = false;
+  let missed = false;
+  const onClick = (event: Event) => {
+    const mark = (event.target as Element | null)?.closest?.("[data-focus-compact] mark[data-range-ids]");
+    if (!mark) return;
+    // Capture phase, before the phrase handles the click.
+    const hadFilter = !!topicFilterChip();
+    window.setTimeout(() => {
+      missed = !hadFilter && !topicFilterChip();
+    }, 400);
+  };
+  document.addEventListener("click", onClick, true);
+  const column = q('[data-testid="col-aside"]');
+  return {
+    lit: [focus, () => (topicFilterChip() && column ? [column] : [])],
+    ringed: [() => {
+      const chip = topicFilterChip();
+      return chip ? [chip.querySelector(".filter-summary-chip-clear") ?? chip] : [];
+    }],
+    interactive: true,
+    anchor: 0,
+    hint: () => {
+      if (topicFilterChip()) {
+        filtered = true;
+        missed = false;
+        return "The related posts now show only this topic. Press the ringed × to clear it.";
+      }
+      if (missed) return "No other posts share that phrase's topic. Try another underlined phrase.";
+      if (filtered) return "That's it. Press Next.";
+      return "Try it: click an underlined phrase. Point at one with several topics to pick from a list.";
+    },
+    cleanup: () => {
+      document.removeEventListener("click", onClick, true);
+      if (topicFilterChip()) clearTopicInteraction();
+    },
+  };
+}
+
 const categoryFilterChip = () => q('[data-testid="col-aside"] [data-testid^="aside-category-filter-"]');
 
 const STEPS: StepDef[] = [
@@ -250,6 +307,13 @@ const STEPS: StepDef[] = [
     enter: enterHighlights,
   },
   {
+    id: "topic-filter",
+    title: "Filter by topic",
+    text: "Click an underlined phrase in the post you opened to show only the related posts on that topic.",
+    available: () => !!q('[data-tour="thread"] [data-focus-compact] mark[role="button"]'),
+    enter: enterTopicFilter,
+  },
+  {
     id: "categories",
     title: "Filter by type of contribution",
     text: "Pick Disagree, Evidence and so on to show only those posts, one category at a time.",
@@ -262,9 +326,10 @@ const STEPS: StepDef[] = [
       return {
         lit: [column],
         interactive: true,
+        // The chip row pulses until a category is picked, then its ×.
         ringed: [() => {
           const chip = categoryFilterChip();
-          if (!chip) return [];
+          if (!chip) return qa('[data-tour="category-chips"]');
           return [chip.querySelector(".filter-summary-chip-clear") ?? chip];
         }],
         hint: () => {
@@ -457,11 +522,14 @@ export default function PostTour({ postId }: { postId: string }) {
   useEffect(() => {
     if (!open) return;
     document.documentElement.dataset.postTour = target?.interactive ? "interactive" : "open";
-  }, [open, target]);
+    // Lets a step style the page (step "topic-filter" underlines the phrases).
+    document.documentElement.dataset.postTourStep = step?.id ?? "";
+  }, [open, target, step]);
   useEffect(() => {
     if (!open) return;
     return () => {
       delete document.documentElement.dataset.postTour;
+      delete document.documentElement.dataset.postTourStep;
     };
   }, [open]);
 
@@ -596,6 +664,14 @@ export default function PostTour({ postId }: { postId: string }) {
     setIndex(index + 1);
   };
 
+  // Back re-enters the previous step from scratch (its try-it state resets);
+  // the log records the revisit as another visit.
+  const goBack = () => {
+    if (!steps || index === 0) return;
+    closeStepTiming();
+    setIndex(index - 1);
+  };
+
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (event.key === "Tab" && cardRef.current) {
       const focusable = qa("button", cardRef.current);
@@ -705,6 +781,11 @@ export default function PostTour({ postId }: { postId: string }) {
           <button type="button" className={classes.skip} onClick={() => finish("skipped", "button")}>
             Skip tour
           </button>
+          {index > 0 && (
+            <button type="button" className={classes.back} onClick={goBack} data-testid="post-tour-back">
+              Back
+            </button>
+          )}
           <button ref={nextRef} type="button" className={classes.next} onClick={advance} data-testid="post-tour-next">
             {isLast ? "Done" : "Next"}
           </button>

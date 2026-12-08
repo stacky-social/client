@@ -632,6 +632,9 @@ function buildMultiHighlightNodes(
         <span key={`r${c.rangeIndex}-${seg.start}`} style={{ position: 'relative', display: 'inline' }}>
           <mark
             data-range-id={c.rangeIndex}
+            // How many other related posts share this span's topic (the
+            // tooltip's "N more"); 0 means a click cannot group. Read by the tour.
+            data-topic-more={spanOtherCount}
             data-contribution-category={c.category}
             data-overlap-range-ids={seg.contributors.length > 1 ? seg.contributors.map((r) => r.rangeIndex).join(',') : undefined}
             onMouseMove={() => opts.onRangeHover(c.rangeIndex)}

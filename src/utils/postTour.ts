@@ -30,7 +30,7 @@ export interface PostTourRun {
   endedAt: string;
   /** Step ids that had a target on this page, in order. */
   stepsAvailable: string[];
-  /** Every step visit, in order (a step can't repeat: there is no Back). */
+  /** Every step visit, in order. Back re-visits a step, so an id can repeat. */
   steps: PostTourStepTiming[];
   outcome: PostTourOutcome;
   /** Step on screen when the participant skipped or left. */

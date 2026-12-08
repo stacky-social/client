@@ -676,3 +676,10 @@ html[data-post-tour="open"] [data-testid="hover-tooltip"],
 html[data-post-tour="open"] [data-testid="focus-topic-picker"] {
   display: none !important;
 }
+
+/* Tour step "topic-filter": phrase emphasis is off at rest, so mark the
+   clickable phrases. An underline leaves line breaks unchanged. */
+html[data-post-tour-step="topic-filter"] [data-focus-compact] mark[role="button"] {
+  text-decoration: underline 2px dashed #45a99e;
+  text-underline-offset: 4px;
+}
