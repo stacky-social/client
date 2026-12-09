@@ -143,6 +143,50 @@ test.describe('post tour', () => {
     expect(await page.evaluate(() => localStorage.getItem('crossweave:postTourSeen:v1'))).toBeNull();
   });
 
+  // The AI-edited card started as a sliver at the bottom edge on this post.
+  for (const height of [700, 900, 1080, 1153]) {
+    test(`the last step shows its whole card and the panel scrolls anywhere (${height}px tall)`, async ({ page }) => {
+      await page.setViewportSize({ width: 1720, height });
+      await page.goto('/EnergyTech/posts/cw-wK7Yb2RKnk1I7MhF?tour=1', { waitUntil: 'domcontentloaded' });
+      const title = page.getByTestId('post-tour').getByRole('heading');
+      await expect(title).toBeVisible({ timeout: 30_000 });
+      const scroller = page.locator('.aside-scroll');
+      const scrollTop = () => scroller.evaluate((el) => el.scrollTop);
+      const wheelOverPanel = async (fraction: number) => {
+        const panel = await scroller.boundingBox();
+        if (!panel) throw new Error('no related panel');
+        await page.mouse.move(panel.x + panel.width / 2, panel.y + panel.height * fraction);
+        const before = await scrollTop();
+        await page.mouse.wheel(0, 120);
+        await expect.poll(scrollTop).toBeGreaterThan(before);
+        await page.mouse.wheel(0, -120);
+        await expect.poll(scrollTop).toBe(before);
+      };
+      for (let i = 0; i < 10 && (await title.textContent()) !== 'Wording adjusted by AI'; i++) {
+        // Every step, including the ones that only explain.
+        await expect(page.getByTestId('post-tour-hole').first()).toBeVisible();
+        await wheelOverPanel(0.5);
+        await page.getByTestId('post-tour-next').click();
+      }
+      await expect(title).toHaveText('Wording adjusted by AI');
+
+      const ring = page.getByTestId('post-tour-ring').first();
+      await expect(ring).toBeVisible();
+      const card = page.locator('[data-testid="col-aside"] [data-related-card]').filter({ has: page.locator('.ai-edit-badge') }).first();
+      const box = await card.boundingBox();
+      if (!box) throw new Error('no AI-edited card');
+      expect(box.y).toBeGreaterThan(0);
+      expect(box.y + box.height).toBeLessThanOrEqual(height + 2);
+
+      for (const fraction of [0.3, 0.6, 0.9]) await wheelOverPanel(fraction);
+
+      const badge = await ring.boundingBox();
+      if (!badge) throw new Error('no ringed label');
+      await page.mouse.move(badge.x + badge.width / 2, badge.y + badge.height / 2);
+      await expect(page.getByTestId('post-tour-hint')).toHaveText(/now marks what the AI changed/);
+    });
+  }
+
   for (const feed of ['/AIWorkforce', '/home']) {
     test(`?tour=0 on ${feed} keeps the tour off posts opened from it`, async ({ page }) => {
       // Look like a participant's browser, so the automatic tour can start.

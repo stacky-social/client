@@ -145,6 +145,13 @@ function revealInAside(el: Element): void {
   scroller.scrollTop += el.getBoundingClientRect().top - top - 16;
 }
 
+/** On screen top to bottom. A sliver at the panel's edge doesn't count: a step
+ *  that settled for one lit a card the reader could not see. */
+function fullyVisible(el: Element): boolean {
+  const box = visibleBox(el);
+  return !!box && box.h >= el.getBoundingClientRect().height - 2;
+}
+
 const asideMarks = () => qa('[data-testid="col-aside"] [data-related-card] mark[data-range-id]');
 
 /** Stable lookup: hover and grouping re-render spans, which can swap the elements. */
@@ -189,7 +196,7 @@ async function enterHighlights(): Promise<Target | null> {
   // Only a span whose topic other related posts share can group ("0 more"
   // does nothing on click).
   const groupable = asideMarks().filter((m) => Number(m.dataset.topicMore ?? "0") > 0);
-  let mark = groupable.find((m) => visibleBox(m));
+  let mark = groupable.find(fullyVisible);
   if (!mark) {
     mark = groupable[0] ?? asideMarks()[0];
     if (!mark) return null;
@@ -352,14 +359,14 @@ const STEPS: StepDef[] = [
     available: () => qa('[data-testid="col-aside"] .ai-edit-badge').length > 0,
     enter: async () => {
       const badges = qa('[data-testid="col-aside"] .ai-edit-badge');
-      let badge = badges.find((b) => visibleBox(b));
-      if (!badge && badges[0]) {
-        badge = badges[0];
-        revealInAside(badge.closest("[data-related-card]") ?? badge);
+      const cardOf = (b: HTMLElement) => b.closest("[data-related-card]") ?? b;
+      const badge = badges.find((b) => fullyVisible(cardOf(b))) ?? badges[0];
+      if (!badge) return null;
+      const card = cardOf(badge);
+      if (!fullyVisible(card)) {
+        revealInAside(card);
         await nextFrame();
       }
-      if (!badge) return null;
-      const card = badge.closest("[data-related-card]") ?? badge;
       // Hands-on: hovering the label switches the card to its track-changes view.
       const revealed = () => !!card.querySelector('[data-ai-edit-active="true"]');
       let seen = false;
@@ -609,22 +616,44 @@ export default function PostTour({ postId }: { postId: string }) {
     if (target) nextRef.current?.focus({ preventScroll: true });
   }, [target]);
 
-  // While the tour is up the page doesn't scroll: scrolling would freeze the
-  // related panel and move the lit areas. Outside a hands-on step the page
+  // While the tour is up the page itself doesn't scroll: scrolling the feed
+  // column would freeze the related panel and move the lit areas. Outside a hands-on step the page
   // doesn't see the pointer either (the focus post drops a hover on any
   // outside pointermove, which would end step 3's search).
   useEffect(() => {
     const overlay = overlayRef.current;
     if (!open || !overlay) return;
-    // Over a hands-on step's lit area the page scrolls as usual (the related
-    // column is long); elsewhere nothing moves under the tour.
+    // Over a hands-on step's lit area scrolling works as usual.
     const inHole = (x: number, y: number) => !!targetRef.current?.interactive
       && holesRef.current.some((h) => x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h);
+    // The related panel scrolls in every step, wherever the pointer is over
+    // it. The dim layer and the tour card sit on top of it and would swallow
+    // the gesture, so it is passed on by hand.
+    const asideAt = (x: number, y: number): HTMLElement | null => {
+      const scroller = q(".aside-scroll");
+      const box = scroller && visibleBox(scroller);
+      return box && x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h ? scroller : null;
+    };
+    let touchY: number | null = null;
+    const onTouchStart = (event: TouchEvent) => {
+      touchY = event.touches[0]?.clientY ?? null;
+    };
     const block = (event: Event) => {
-      const point = event instanceof WheelEvent ? event
-        : event instanceof TouchEvent ? event.touches[0] : null;
+      const wheel = event instanceof WheelEvent ? event : null;
+      const point = wheel ?? (event as TouchEvent).touches[0];
       if (point && inHole(point.clientX, point.clientY)) return;
       event.preventDefault();
+      if (!point) return;
+      let dy = 0;
+      if (wheel) {
+        // Pinch-zoom arrives as ctrl+wheel. Firefox can report lines, not px.
+        if (!wheel.ctrlKey) dy = wheel.deltaY * (wheel.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1);
+      } else {
+        dy = (touchY ?? point.clientY) - point.clientY;
+        touchY = point.clientY;
+      }
+      const scroller = dy !== 0 ? asideAt(point.clientX, point.clientY) : null;
+      if (scroller) scroller.scrollTop += dy;
     };
     const contain = (event: Event) => {
       if (!targetRef.current?.interactive) event.stopPropagation();
@@ -643,11 +672,13 @@ export default function PostTour({ postId }: { postId: string }) {
       }
     };
     window.addEventListener("wheel", block, { passive: false, capture: true });
+    window.addEventListener("touchstart", onTouchStart, { passive: true, capture: true });
     window.addEventListener("touchmove", block, { passive: false, capture: true });
     window.addEventListener("keydown", onKey, true);
     overlay.addEventListener("pointermove", contain);
     return () => {
       window.removeEventListener("wheel", block, { capture: true });
+      window.removeEventListener("touchstart", onTouchStart, { capture: true });
       window.removeEventListener("touchmove", block, { capture: true });
       window.removeEventListener("keydown", onKey, true);
       overlay.removeEventListener("pointermove", contain);
