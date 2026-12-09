@@ -142,4 +142,29 @@ test.describe('post tour', () => {
     await expect(page.getByTestId('post-tour')).toHaveCount(0);
     expect(await page.evaluate(() => localStorage.getItem('crossweave:postTourSeen:v1'))).toBeNull();
   });
+
+  for (const feed of ['/AIWorkforce', '/home']) {
+    test(`?tour=0 on ${feed} keeps the tour off posts opened from it`, async ({ page }) => {
+      // Look like a participant's browser, so the automatic tour can start.
+      await page.addInitScript(() => Object.defineProperty(navigator, 'webdriver', { get: () => false }));
+      const openPost = async () => {
+        const feedPost = page.locator('[data-post-id]').first();
+        await expect(feedPost).toBeVisible({ timeout: 30_000 });
+        await page.evaluate((url) => (window as unknown as { next: { router: { push: (u: string) => void } } }).next.router.push(url), postPath);
+        await page.waitForURL(/\/posts\//);
+        await expect(page.getByTestId('reply-scroll-region')).toBeVisible({ timeout: 30_000 });
+      };
+
+      await page.goto(`${feed}?tour=0`, { waitUntil: 'domcontentloaded' });
+      await openPost();
+      await page.waitForTimeout(4_000);
+      await expect(page.getByTestId('post-tour')).toHaveCount(0);
+
+      // Control: the same path without the flag does start it.
+      await page.evaluate(() => sessionStorage.clear());
+      await page.goto(feed, { waitUntil: 'domcontentloaded' });
+      await openPost();
+      await expect(page.getByTestId('post-tour')).toBeVisible({ timeout: 15_000 });
+    });
+  }
 });

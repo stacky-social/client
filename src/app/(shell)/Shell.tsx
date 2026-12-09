@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { notifications } from "@mantine/notifications";
 import { HoverTooltip } from "../../components/HoverTooltip";
 import { toggleHoverRestore } from "../../utils/hoverRestore";
+import { suppressPostTourFromUrl } from "../../utils/postTour";
 import { TopNav, TOP_NAV_HEIGHT } from "../../components/NavBar/TopNav";
 import { RelatedStacksFreeze, RelatedStacksProvider } from "./related-stacks-context";
 import { ResizableDivider } from "./ResizableDivider";
@@ -81,6 +82,11 @@ export default function Shell({
     const [hasAside, setHasAside] = useState(false);
     const wantsAside = hasAside && !isNarrowViewport;
     const [showAside, setShowAside] = useState(false);
+
+    // A layout effect, so it reads the URL before any page effect rewrites it.
+    useLayoutEffect(() => {
+        suppressPostTourFromUrl();
+    }, []);
 
     useEffect(() => {
         const saved = window.localStorage.getItem(BRIDGE_VARIANT_STORAGE_KEY);

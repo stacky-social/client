@@ -7,7 +7,7 @@ export const POST_TOUR_SEEN_KEY = "crossweave:postTourSeen:v1";
 /** Local study log of every tour run: steps shown, time per step, outcome. */
 export const POST_TOUR_LOG_KEY = "crossweave:postTourLog:v1";
 /** `?tour=1` on a post page starts the tour even when it was seen before;
- *  `?tour=0` stops the automatic start, even on a first visit. */
+ *  `?tour=0` on any page stops the automatic start, even on a first visit. */
 export const POST_TOUR_URL_PARAM = "tour";
 
 const REPLAY_EVENT = "crossweave:post-tour-replay";
@@ -52,6 +52,13 @@ export function setPostTourSuppressed(suppressed: boolean): void {
   } catch {
     // sessionStorage unavailable: the param still covers this page.
   }
+}
+
+/** Remember a `?tour=0` in the current URL. The shell calls this on load, so a
+ *  link to a feed keeps the tour off the posts opened from it. */
+export function suppressPostTourFromUrl(): void {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get(POST_TOUR_URL_PARAM) === "0") setPostTourSuppressed(true);
 }
 
 export function isPostTourSuppressed(): boolean {
